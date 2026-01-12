@@ -2,7 +2,7 @@ import networkx as nx
 import collections
 import random
 import matplotlib.pyplot as plt
-
+import math
 # ==========================================
 # TASK F1: REACHABILITY (BFS)
 # ==========================================
@@ -220,104 +220,284 @@ def _run_edmonds_karp_core(network, source, sink):
 # ==========================================
 # TASK F3: DELIVERY CAPACITY (General Case)
 # ==========================================
-def calculate_max_capacity(network, target_nodes):
+def calculate_max_capacity(network, delivery_nodes):
     """
-    Calculates Max Flow to an 'Urban Area' (simultaneous delivery to multiple points).
-    
-    Args:
-        network: The drone network.
-        target_nodes: A single string "D1" OR a list ["D1", "D2"].
-    """
-    # 1. Handle Input (Force everything into a list)
-    if isinstance(target_nodes, str):
-        target_nodes = [target_nodes]
+    TASK F3 – Delivery Capacity (General Case)
 
-    source = next((n for n, d in network.nodes_data.items() if d['type'] == 'hub'), None)
-    if not source: return 0
-    
-    # Validation: Only keep nodes that actually exist in the graph
-    valid_targets = [t for t in target_nodes if t in network.graph]
-    if not valid_targets:
+    Calculates the maximum number of drones that can be delivered
+    simultaneously from the HUB to an urban area.
+
+    The urban area may consist of one or multiple delivery points.
+    This is solved by converting the multi-target problem into a
+    single-target max-flow problem using a virtual "super sink".
+
+    Args:
+        network (DroneNetwork):
+            The drone network containing nodes and edges with capacities.
+        delivery_nodes (str or list of str):
+            One delivery node (e.g. "D1") or multiple delivery nodes
+            (e.g. ["D1", "D2"]).
+
+    Returns:
+        int:
+            Maximum number of drones that can be delivered at the same time.
+    """
+
+    # ---------------------------------------------------------
+    # 1. Normalize input (always work with a list)
+    # ---------------------------------------------------------
+    # This allows us to treat single and multiple targets uniformly.
+    if isinstance(delivery_nodes, str):
+        delivery_nodes = [delivery_nodes]
+
+    # ---------------------------------------------------------
+    # 2. Find the HUB (source node)
+    # ---------------------------------------------------------
+    # The hub is the node where all drones start from.
+    hub = next(
+        (node for node, data in network.nodes_data.items()
+         if data['type'] == 'hub'),
+        None
+    )
+
+    # If no hub exists, no delivery is possible
+    if hub is None:
         return 0
 
-    print(f"--- F3: Max Capacity to Urban Area {valid_targets} ---")
+    # ---------------------------------------------------------
+    # 3. Validate delivery nodes
+    # ---------------------------------------------------------
+    # Keep only delivery nodes that actually exist in the graph.
+    delivery_nodes = [d for d in delivery_nodes if d in network.graph]
 
-    # 2. Add the Virtual "Super Sink"
-    super_sink = "SUPER_SINK_TEMP"
-    network.graph.add_node(super_sink)
+    # If none of the targets exist, return 0
+    if not delivery_nodes:
+        return 0
 
-    # 3. Connect targets to Super Sink with INFINITE capacity
-    # This ensures the bottleneck is always the real roads, not these fake lines.
-    for node in valid_targets:
-        network.graph.add_edge(node, super_sink, capacity=float('inf'))
+    # ---------------------------------------------------------
+    # 4. Create a virtual "Super Sink" (Urban Area)
+    # ---------------------------------------------------------
+    # This fake node represents the entire urban area.
+    # It allows us to convert a multi-sink problem into a single-sink problem.
+    urban_area_sink = "URBAN_AREA_SINK"
+    network.graph.add_node(urban_area_sink)
 
-    # 4. Run the Engine (Hub -> Super Sink)
-    # The engine distributes flow optimally across all targets automatically.
-    flow_val, _ = _run_edmonds_karp_core(network, source, super_sink)
+    # ---------------------------------------------------------
+    # 5. Connect all delivery points to the Super Sink
+    # ---------------------------------------------------------
+    # We use infinite capacity so that these artificial edges
+    # never become bottlenecks. Only real roads should limit flow.
+    for delivery_node in delivery_nodes:
+        network.graph.add_edge(
+            delivery_node,
+            urban_area_sink,
+            capacity=float('inf')
+        )
 
-    # 5. Cleanup (Important! Remove the fake node so we don't break the map for later)
-    network.graph.remove_node(super_sink)
+    # ---------------------------------------------------------
+    # 6. Run Edmonds–Karp (Hub → Urban Area)
+    # ---------------------------------------------------------
+    # The algorithm automatically distributes flow optimally
+    # across all delivery nodes.
+    max_capacity, _ = _run_edmonds_karp_core(
+        network,
+        hub,
+        urban_area_sink
+    )
 
-    print(f"📊 Max Simultaneous Drones to Area: {flow_val}")
-    return flow_val
+    # ---------------------------------------------------------
+    # 7. Cleanup
+    # ---------------------------------------------------------
+    # Remove the temporary super sink so the original network
+    # is not modified for future tasks.
+    network.graph.remove_node(urban_area_sink)
+
+    return max_capacity
+
 
 
 # ==========================================
 # TASK F4: NETWORK RESILIENCE (General Case)
 # ==========================================
-def analyze_resilience(network, target_nodes):
+def analyze_resilience(network, delivery_nodes):
     """
-    Identifies the minimum set of corridors that, if removed, 
-    disconnect the Hub from the ENTIRE Urban Area.
+    TASK F4 – Network Resilience (General Case)
+
+    Identifies the critical corridors (edges) whose removal would
+    disconnect the HUB from the entire urban delivery area.
+
+    The urban area may consist of one or multiple delivery points.
+    A virtual super sink is used to reduce the multi-target problem
+    to a single-target problem.
+
+    Args:
+        network (DroneNetwork):
+            The drone network containing nodes and corridors.
+        delivery_nodes (str or list of str):
+            One or more delivery nodes forming the urban area.
+
+    Returns:
+        list of tuple (u, v):
+            List of critical corridors. Removing any of these
+            disconnects the HUB from the urban area.
     """
-    if isinstance(target_nodes, str):
-        target_nodes = [target_nodes]
 
-    source = next((n for n, d in network.nodes_data.items() if d['type'] == 'hub'), None)
-    if not source: return []
-    
-    valid_targets = [t for t in target_nodes if t in network.graph]
-    if not valid_targets: return []
+    # ---------------------------------------------------------
+    # 1. Normalize input (always use a list)
+    # ---------------------------------------------------------
+    if isinstance(delivery_nodes, str):
+        delivery_nodes = [delivery_nodes]
 
-    print(f"--- F4: Resilience Analysis for Area {valid_targets} ---")
+    # ---------------------------------------------------------
+    # 2. Find the HUB (source)
+    # ---------------------------------------------------------
+    hub = next(
+        (node for node, data in network.nodes_data.items()
+         if data['type'] == 'hub'),
+        None
+    )
+    if hub is None:
+        return []
 
-    # 1. Add Virtual Super Sink
-    super_sink = "SUPER_SINK_TEMP"
-    network.graph.add_node(super_sink)
-    for node in valid_targets:
-        network.graph.add_edge(node, super_sink, capacity=float('inf'))
+    # ---------------------------------------------------------
+    # 3. Validate delivery nodes
+    # ---------------------------------------------------------
+    delivery_nodes = [d for d in delivery_nodes if d in network.graph]
+    if not delivery_nodes:
+        return []
 
-    # 2. Run Engine to get the Residual Graph
-    _, residual = _run_edmonds_karp_core(network, source, super_sink)
+    # ---------------------------------------------------------
+    # 4. Create a virtual "Urban Area Sink"
+    # ---------------------------------------------------------
+    urban_area_sink = "URBAN_AREA_SINK"
+    network.graph.add_node(urban_area_sink)
 
-    # 3. Find the Cut (BFS on Residual Graph)
-    reachable = set()
-    queue = collections.deque([source])
-    reachable.add(source)
-    
+    for d in delivery_nodes:
+        network.graph.add_edge(d, urban_area_sink, capacity=float('inf'))
+
+    # ---------------------------------------------------------
+    # 5. Run Edmonds–Karp to get the residual graph
+    # ---------------------------------------------------------
+    # We do not care about the flow value here, only the residual network.
+    _, residual = _run_edmonds_karp_core(
+        network,
+        hub,
+        urban_area_sink
+    )
+
+    # ---------------------------------------------------------
+    # 6. Find all nodes still reachable from the HUB
+    # ---------------------------------------------------------
+    # BFS on the residual graph using only edges with remaining capacity.
+    reachable_from_hub = set([hub])
+    queue = collections.deque([hub])
+
     while queue:
-        u = queue.popleft()
-        for v, cap in residual[u].items():
-            if cap > 0 and v not in reachable:
-                reachable.add(v)
-                queue.append(v)
+        current = queue.popleft()
+        for neighbor, remaining_capacity in residual[current].items():
+            if remaining_capacity > 0 and neighbor not in reachable_from_hub:
+                reachable_from_hub.add(neighbor)
+                queue.append(neighbor)
 
-    # 4. Identify Critical Edges
-    # We must IGNORE any edge touching our fake "SUPER_SINK"
-    critical_edges = []
+    # ---------------------------------------------------------
+    # 7. Identify critical corridors (Minimum Cut)
+    # ---------------------------------------------------------
+    critical_corridors = []
+
     for u in network.graph.nodes():
-        if u == super_sink: continue # Skip fake node
-        
-        if u in reachable:
+        if u == urban_area_sink:
+            continue  # Ignore fake node
+
+        if u in reachable_from_hub:
             for v in network.graph.neighbors(u):
-                if v == super_sink: continue # Skip fake edge
-                
-                # If u is reachable, but v is NOT, the edge (u,v) is broken/full
-                if v not in reachable:
-                    critical_edges.append((u, v))
+                if v == urban_area_sink:
+                    continue  # Ignore fake edges
 
-    # 5. Cleanup
-    network.graph.remove_node(super_sink)
+                # Edge crosses from reachable → unreachable
+                if v not in reachable_from_hub:
+                    critical_corridors.append((u, v))
 
-    print(f"🛑 Critical Bottlenecks for Area: {critical_edges}")
-    return critical_edges
+    # ---------------------------------------------------------
+    # 8. Cleanup
+    # ---------------------------------------------------------
+    network.graph.remove_node(urban_area_sink)
+
+    return critical_corridors
+
+# ==========================================
+# TASK F6: COMMUNICATION INFRASTRUCTURE (Prim's MST)
+# ==========================================
+def calculate_communication_network(network):
+    """
+    Builds a minimum-cost radio communication network connecting all stations.
+
+    This function uses Prim's Minimum Spanning Tree algorithm to connect every station
+    (Hub, Delivery Points, Charging Stations, Relays) with radio links using the 
+    minimum total wire length. It calculates Euclidean distances between stations
+    based on their x,y coordinates.
+
+    Args:
+        network (DroneNetwork): The network object containing nodes with coordinate data.
+
+    Returns:
+        tuple: A tuple containing:
+            - networkx.Graph: The MST graph with radio links as edges.
+            - float: The total wire length required for the communication network.
+    """
+    print(f"--- F6: Building Communication Infrastructure (Prim's MST) ---")
+    
+    # Get all nodes that need communication
+    nodes = list(network.graph.nodes())
+    if len(nodes) < 2:
+        print("❌ Error: Need at least 2 stations for communication network.")
+        return nx.Graph(), 0
+    
+    # Calculate distance matrix using coordinates
+    def euclidean_distance(u, v):
+        """Calculate Euclidean distance between two nodes using their coordinates."""
+        u_data = network.nodes_data[u]
+        v_data = network.nodes_data[v]
+        dx = u_data['x'] - v_data['x']
+        dy = u_data['y'] - v_data['y']
+        return math.sqrt(dx*dx + dy*dy)
+    
+    # Prim's Algorithm
+    # Start with an arbitrary node
+    mst_graph = nx.Graph()
+    visited = set([nodes[0]])
+    total_cost = 0
+    
+    # Add the starting node to MST
+    mst_graph.add_node(nodes[0])
+    
+    print(f"🏗️ Starting MST construction from {nodes[0]}")
+    
+    # The Prim's Loop: Always pick the cheapest edge to an unvisited node
+    while len(visited) < len(nodes):
+        min_edge = None
+        min_cost = float('inf')
+        
+        # Find the minimum weight edge from visited to unvisited nodes
+        for u in visited:
+            for v in nodes:
+                if v not in visited:
+                    distance = euclidean_distance(u, v)
+                    if distance < min_cost:
+                        min_cost = distance
+                        min_edge = (u, v)
+        
+        # Add the cheapest edge to MST
+        if min_edge:
+            u, v = min_edge
+            mst_graph.add_node(v)
+            mst_graph.add_edge(u, v, weight=min_cost)
+            visited.add(v)
+            total_cost += min_cost
+            print(f"   📡 Connected {u} -> {v} (wire length: {min_cost:.2f})")
+    
+    print(f"✅ Communication network complete!")
+    print(f"   📊 Total wire length needed: {total_cost:.2f} units")
+    print(f"   🔗 Radio links created: {mst_graph.number_of_edges()}")
+    print(f"   📍 Stations connected: {mst_graph.number_of_nodes()}")
+    
+    return mst_graph, total_cost

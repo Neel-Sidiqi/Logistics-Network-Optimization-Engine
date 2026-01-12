@@ -100,5 +100,8 @@ def main():
     print("EXECUTION COMPLETE")
     print("="*60 + "\n")
 
+    # F6: Communication Infrastructure
+    mst_graph, wire_cost = algorithms.calculate_communication_network(net)
+
 if __name__ == "__main__":
     main()
