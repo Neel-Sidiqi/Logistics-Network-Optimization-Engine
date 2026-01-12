@@ -60,13 +60,12 @@ def main():
     single_target = "D3"
     print(f"\n--- TEST A: Single Destination ({single_target}) ---")
     algorithms.calculate_max_capacity(net, single_target)
-
+    print(algorithms.calculate_max_capacity(net, single_target))
     # Case B: Urban Area
     urban_area = ["D1", "D2", "D3"]
     print(f"\n--- TEST B: Urban Area ({', '.join(urban_area)}) ---")
     algorithms.calculate_max_capacity(net, urban_area)
-
-
+    print(    algorithms.calculate_max_capacity(net, urban_area))
     # ---------------------------------------------------------
     # TASK F4: RESILIENCE
     # ---------------------------------------------------------
@@ -96,12 +95,14 @@ def main():
             title=f"Task F4: Bottlenecks for Area {urban_area}"
         )
     
-    print("\n" + "="*60)
-    print("EXECUTION COMPLETE")
-    print("="*60 + "\n")
+    
 
     # F6: Communication Infrastructure
     mst_graph, wire_cost = algorithms.calculate_communication_network(net)
+
+    print("\n" + "="*60)
+    print("EXECUTION COMPLETE")
+    print("="*60 + "\n")
 
 if __name__ == "__main__":
     main()
